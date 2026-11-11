@@ -20,6 +20,15 @@ fn main() {
     println!("cargo:rerun-if-env-changed=TARGET");
     println!("cargo:rerun-if-env-changed=BINDGEN_EXTRA_CLANG_ARGS");
 
+    println!("cargo:rerun-if-env-changed=WGPU_NATIVE_VERSION");
+    if env::var("WGPU_NATIVE_VERSION").is_err() {
+        println!("cargo:rustc-env=WGPU_NATIVE_VERSION=29.0.1.1");
+    }
+
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rustc-cdylib-link-arg=-Wl,-soname,libwgpu_native.so");
+    }
+
     #[rustfmt::skip]
     let types_to_rename = vec![
         ("WGPUAdapter", "WGPUAdapterImpl"),
