@@ -75,7 +75,13 @@ unsafe fn create_drm_surface(
     let modes = display_ext
         .get_display_mode_properties(phys, display)
         .map_err(|e| format!("vkGetDisplayModePropertiesKHR: {e}"))?;
-    let mode = pick_mode(&modes, desc.width, desc.height, desc.refresh_rate_mhz)
+    let native = display_ext
+        .get_physical_device_display_properties(phys)
+        .ok()
+        .and_then(|props| props.into_iter().find(|p| p.display == display))
+        .map(|p| (p.physical_resolution.width, p.physical_resolution.height))
+        .filter(|&(w, h)| w != 0 && h != 0);
+    let mode = pick_mode(&modes, desc.width, desc.height, desc.refresh_rate_mhz, native)
         .ok_or("display has no modes")?;
     let params = mode.parameters;
 
@@ -160,21 +166,28 @@ fn pick_mode(
     width: u32,
     height: u32,
     refresh_mhz: u32,
+    native: Option<(u32, u32)>,
 ) -> Option<vk::DisplayModePropertiesKHR> {
     let area = |m: &vk::DisplayModePropertiesKHR| {
         m.parameters.visible_region.width as u64 * m.parameters.visible_region.height as u64
     };
 
-    let exact: Vec<_> = modes
-        .iter()
-        .filter(|m| {
-            m.parameters.visible_region.width == width
-                && m.parameters.visible_region.height == height
-        })
-        .copied()
-        .collect();
-    let candidates: Vec<_> = if width != 0 && height != 0 && !exact.is_empty() {
-        exact
+    let with_size = |w: u32, h: u32| -> Vec<_> {
+        modes
+            .iter()
+            .filter(|m| {
+                m.parameters.visible_region.width == w && m.parameters.visible_region.height == h
+            })
+            .copied()
+            .collect()
+    };
+
+    let requested = if width != 0 && height != 0 { with_size(width, height) } else { Vec::new() };
+    let native_modes = native.map(|(w, h)| with_size(w, h)).unwrap_or_default();
+    let candidates: Vec<_> = if !requested.is_empty() {
+        requested
+    } else if !native_modes.is_empty() {
+        native_modes
     } else {
         let max_area = modes.iter().map(area).max()?;
         modes
