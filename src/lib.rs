@@ -518,9 +518,10 @@ impl ErrorSinkRaw {
                     let msg = err.to_string();
                     let device = self.device.as_ptr();
                     unsafe {
+                        // nuk: was Destroyed, which callers treat as an intentional release
                         callback(
                             &device,
-                            native::WGPUDeviceLostReason_Destroyed,
+                            native::WGPUDeviceLostReason_Unknown,
                             str_into_string_view(&msg),
                             userdata.get_1(),
                             userdata.get_2(),
@@ -3073,9 +3074,9 @@ pub unsafe extern "C" fn wgpuQueueSubmit(
     command_count: usize,
     commands: *const native::WGPUCommandBuffer,
 ) {
-    let (queue_id, context) = {
+    let (queue_id, context, error_sink) = {
         let queue = queue.as_ref().expect("invalid queue");
-        (queue.queue.id, &queue.queue.context)
+        (queue.queue.id, &queue.queue.context, &queue.error_sink)
     };
 
     let command_buffers = make_slice(commands, command_count)
@@ -3087,8 +3088,10 @@ pub unsafe extern "C" fn wgpuQueueSubmit(
         })
         .collect::<SmallVec<[_; 4]>>();
 
-    if let Err(cause) = context.queue_submit(queue_id, &command_buffers) {
-        handle_error_fatal(cause.1, "wgpuQueueSubmit");
+    // nuk: route to the error sink like upstream wgpu does, an invalid command buffer is a
+    // validation error (the submit is skipped) rather than a fatal one
+    if let Err((_, cause)) = context.queue_submit(queue_id, &command_buffers) {
+        handle_error(error_sink, cause, None, "wgpuQueueSubmit");
     }
 }
 
@@ -4461,9 +4464,9 @@ pub unsafe extern "C" fn wgpuQueueSubmitForIndex(
     command_count: usize,
     commands: *const native::WGPUCommandBuffer,
 ) -> native::WGPUSubmissionIndex {
-    let (queue_id, context) = {
+    let (queue_id, context, error_sink) = {
         let queue = queue.as_ref().expect("invalid queue");
-        (queue.queue.id, &queue.queue.context)
+        (queue.queue.id, &queue.queue.context, &queue.error_sink)
     };
 
     let command_buffers = make_slice(commands, command_count)
@@ -4477,7 +4480,10 @@ pub unsafe extern "C" fn wgpuQueueSubmitForIndex(
 
     match context.queue_submit(queue_id, &command_buffers) {
         Ok(submission_index) => submission_index,
-        Err(cause) => handle_error_fatal(cause.1, "wgpuQueueSubmitForIndex"),
+        Err((submission_index, cause)) => {
+            handle_error(error_sink, cause, None, "wgpuQueueSubmitForIndex");
+            submission_index
+        }
     }
 }
 
