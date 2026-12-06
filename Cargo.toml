@@ -42,7 +42,7 @@ version = "29.0.1"
 crate-type = ["cdylib", "staticlib"]
 
 [features]
-default = ["wgsl", "spirv", "glsl", "dx12", "metal", "vulkan", "gles"]
+default = ["wgsl", "dx12", "metal", "vulkan"]
 
 ## Enables the DX12 backend on Windows.
 dx12 = ["wgc/dx12"]
@@ -141,6 +141,11 @@ thiserror = "2"
 parking_lot = "0.12"
 smallvec = "1"
 bitflags = "2"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
 
 [build-dependencies]
 bindgen = "0.72"
